@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gradebook Helper
 // @namespace    molly-gradebook-helper
-// @version      0.7.0
+// @version      0.7.1
 // @description  Loads every submission, adds search, a "To grade" counter, a "Talk to" tab for students to explain things, and confetti
 // @include      *onxarena.org*
 // @grant        none
@@ -102,7 +102,12 @@
   function syncUrl() {
     const saved = localStorage.getItem(SYNC_URL_STORE) || '';
     if (saved.startsWith('https://') || saved === 'off') return saved.startsWith('https://') ? saved : '';
-    const typed = (prompt('Paste your Talk list web app address (it starts with https://). Press Cancel to keep this device\'s list only:') || '').trim();
+    const typed = (prompt(
+      'Paste the link from your Google Sheet setup. It starts with https://script.google.com.\n\n' +
+      'Press Cancel to keep your list on this device only.\n\n' +
+      'Not sure what this is? See the Tracker helper scripts teacher guide:\n' +
+      'https://docs.google.com/document/d/14unTmTRefWRu9zwCsvDJZdAQG3L1_B-pvKcJ9ROKoRc/edit'
+    ) || '').trim();
     localStorage.setItem(SYNC_URL_STORE, typed.startsWith('https://') ? typed : 'off');
     return typed.startsWith('https://') ? typed : '';
   }
