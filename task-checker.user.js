@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         Task Checker
+// @name         Task Name Search
 // @namespace    molly-task-checker
-// @version      0.6.1
+// @version      0.6.2
 // @description  On a student's page, checks their courses for a task name. Narrow the courses to your own with your name.
 // @include      *tracker.bronxarena.org*
 // @grant        none
@@ -341,7 +341,7 @@
     const header = document.createElement('div');
     header.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:move;';
     const title = document.createElement('strong');
-    title.textContent = 'Task Checker';
+    title.textContent = 'Task Name Search';
     minimizeBtn = document.createElement('button');
     minimizeBtn.type = 'button';
     minimizeBtn.style.cssText = 'padding:4px 10px;border-radius:8px;border:1px solid #0055a4;background:#fff;color:#0055a4;';
@@ -481,7 +481,7 @@
         }
       });
     }
-    console.log('Task Checker: tasks read per course', readCounts);
+    console.log('Task Name Search: tasks read per course', readCounts);
 
     showResults(hits, problems, q, picked.length, readCounts);
   }
@@ -532,13 +532,13 @@
     const visible = readCourses();
     if (visible.length === 0) {
       // Keep trying every second; the course list may still be drawing. The page watcher also rechecks later.
-      if (attempts++ === 10) console.log('Task Checker: no courses found yet; still watching the page.');
+      if (attempts++ === 10) console.log('Task Name Search: no courses found yet; still watching the page.');
       setTimeout(start, 1000);
       return;
     }
     studentId = findStudentId();
     if (!studentId) {
-      console.log('Task Checker: could not find the student number on this page.');
+      console.log('Task Name Search: could not find the student number on this page.');
       return;
     }
     knownFor = studentId;
