@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name         Gradebook Helper
 // @namespace    molly-gradebook-helper
-// @version      0.8.0
+// @version      0.8.1
 // @description  Loads every submission, adds search, a "To grade" counter, a "Talk to" tab for students to explain things, and confetti
-// @include      *onxarena.org*
+// @include      *tracker.bronxarena.org*
 // @grant        none
 // @run-at       document-idle
 // @updateURL    https://raw.githubusercontent.com/molly-arena/tracker-tricks/main/gradebook-helper.user.js
