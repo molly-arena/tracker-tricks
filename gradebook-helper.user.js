@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gradebook Helper
 // @namespace    molly-gradebook-helper
-// @version      0.7.2
+// @version      0.8.0
 // @description  Loads every submission, adds search, a "To grade" counter, a "Talk to" tab for students to explain things, and confetti
 // @include      *onxarena.org*
 // @grant        none
@@ -161,6 +161,39 @@
       });
     } catch (e) {
       flash('Could not sync this change. It is saved on this device.');
+    }
+  }
+
+  // Sync settings: change the sync code, change the web app link, or turn sync on or off on this device.
+  function syncSettings() {
+    const url = localStorage.getItem(SYNC_URL_STORE) || '';
+    const isOn = url.startsWith('https://');
+    const choice = (prompt(
+      'Sync settings. Type a number, then press OK:\n\n' +
+      '1 = change my sync code\n' +
+      '2 = change my web app link\n' +
+      '3 = ' + (isOn ? 'turn sync off on this device (its list stays here)' : 'turn sync on') + '\n\n' +
+      'Press Cancel to close.'
+    ) || '').trim();
+
+    if (choice === '1') {
+      const code = (prompt('Type the new sync code. It must match SYNC_CODE in your Apps Script file, and that file must be deployed with the new version first.') || '').trim();
+      if (!code) return;
+      localStorage.setItem(SYNC_TOKEN_STORE, code);
+      if (!isOn) { flash('New code saved. Sync is off, so choose 3 to turn it on.'); return; }
+      pullTalkKeys();
+      return;
+    }
+    if (choice === '2' || (choice === '3' && !isOn)) {
+      const typed = (prompt('Paste the link from your Google Sheet setup. It starts with https://script.google.com.') || '').trim();
+      if (!typed.startsWith('https://')) { flash('No link saved. Sync is unchanged.'); return; }
+      localStorage.setItem(SYNC_URL_STORE, typed);
+      pullTalkKeys();
+      return;
+    }
+    if (choice === '3' && isOn) {
+      localStorage.setItem(SYNC_URL_STORE, 'off');
+      flash('Sync is off on this device. Your lists stay here.');
     }
   }
 
@@ -368,7 +401,16 @@
     statusEl.style.cssText = 'margin-top:4px;color:#555;min-height:1.2em;font-size:13px;';
 
     panelBody = document.createElement('div');
-    panelBody.append(tabs, searchEl, statusEl);
+    const settingsRow = document.createElement('div');
+    settingsRow.style.cssText = 'margin-top:6px;text-align:right;';
+    const settingsBtn = document.createElement('button');
+    settingsBtn.type = 'button';
+    settingsBtn.textContent = 'Sync settings';
+    settingsBtn.style.cssText = 'padding:3px 8px;border-radius:6px;border:1px solid #888;background:#fff;color:#444;font-size:12px;';
+    settingsBtn.addEventListener('click', syncSettings);
+    settingsRow.append(settingsBtn);
+
+    panelBody.append(tabs, searchEl, statusEl, settingsRow);
 
     panel.append(row, panelBody);
     document.body.appendChild(panel);
