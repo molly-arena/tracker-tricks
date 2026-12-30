@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Gradebook Helper
 // @namespace    molly-gradebook-helper
-// @version      0.7.1
+// @version      0.7.2
 // @description  Loads every submission, adds search, a "To grade" counter, a "Talk to" tab for students to explain things, and confetti
 // @include      *onxarena.org*
 // @grant        none
@@ -351,7 +351,7 @@
     tabs.style.cssText = 'display:flex;gap:6px;margin-top:6px;';
     gradeTabBtn = makeTab('Grade box', 'grade');
     talkTabBtn = makeTab('Talk to', 'talk');
-    otherTabBtn = makeTab('Other', 'other');
+    otherTabBtn = makeTab('Other grader', 'other');
     tabs.append(gradeTabBtn, talkTabBtn, otherTabBtn);
 
     searchEl = document.createElement('input');
@@ -591,12 +591,12 @@
     const shown = applyFilter(cards);
     const q = query.trim();
 
-    const countWords = { grade: 'To grade', talk: 'Talk to', other: 'Other teacher' };
+    const countWords = { grade: 'To grade', talk: 'Talk to', other: 'Other grader' };
     const countLabel = `${countWords[view]}: ${counts[view]}`;
     setText(countEl, q ? `${countLabel} (showing ${shown})` : countLabel);
     setText(gradeTabBtn, `Grade box (${counts.grade})`);
     setText(talkTabBtn, `Talk to (${counts.talk})`);
-    setText(otherTabBtn, `Other (${counts.other})`);
+    setText(otherTabBtn, `Other grader (${counts.other})`);
 
     // Celebrate only when a card leaves the grade box because it was graded, not because it was moved.
     // Celebrate only on the gradebox. Leaving it empties the count too, and that must not count as grading.
