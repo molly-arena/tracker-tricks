@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Task Sidebar Float
 // @namespace    molly-task-sidebar-float
-// @version      0.4.2
+// @version      0.4.3
 // @description  On the grading screen, keeps the right-hand menu on screen as the page scrolls, and makes each step in that menu scroll to its section.
 // @include      *tracker.bronxarena.org*
 // @grant        none
@@ -49,6 +49,47 @@
     if (frame) wanted = TOP_OFFSET - frame.getBoundingClientRect().top;
     const maxTop = window.innerHeight - menuRef.offsetHeight - 8;
     menuRef.style.setProperty('top', Math.max(0, Math.min(wanted, maxTop)) + 'px', 'important');
+    debugLog(menuRef, place, frame);
+  }
+
+
+  // ---------- Debugging (temporary) ----------
+  // Prints the menu's position to the browser console when it changes. Set DEBUG to false once fixed.
+  const DEBUG = true;
+  let lastLog = '';
+  function ancestorsThatBreakFixed(el) {
+    const found = [];
+    for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      const reasons = [];
+      if (cs.transform !== 'none') reasons.push('transform');
+      if (cs.filter !== 'none') reasons.push('filter');
+      if (cs.perspective !== 'none') reasons.push('perspective');
+      if (cs.contain && cs.contain !== 'none') reasons.push('contain');
+      if (cs.willChange && /transform|filter|perspective/.test(cs.willChange)) reasons.push('will-change');
+      if (reasons.length) found.push((p.className || p.tagName) + ' [' + reasons.join(', ') + ']');
+    }
+    return found;
+  }
+  function debugLog(menu, place, frame) {
+    if (!DEBUG) return;
+    const info = {
+      zoomRatio: (window.devicePixelRatio || 1).toFixed(2),
+      innerWidth: window.innerWidth,
+      placeholderLeft: Math.round(place.left),
+      placeholderWidth: Math.round(place.width),
+      menuLeft: menu.style.left,
+      menuWidth: menu.style.width,
+      menuTop: menu.style.top,
+      frameTop: frame ? Math.round(frame.getBoundingClientRect().top) : 'no frame',
+      offsetParent: menu.offsetParent ? (menu.offsetParent.className || menu.offsetParent.tagName) : 'none',
+      fixedBrokenBy: ancestorsThatBreakFixed(menu).join(' > ') || 'none'
+    };
+    const text = JSON.stringify(info);
+    if (text !== lastLog) {
+      lastLog = text;
+      console.log('SIDEBAR DEBUG ' + text);
+    }
   }
 
   // Runs update at most once per animation frame, so scrolling stays smooth.
