@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Task Sidebar Float
 // @namespace    molly-task-sidebar-float
-// @version      0.4.1
+// @version      0.4.2
 // @description  On the grading screen, keeps the right-hand menu on screen as the page scrolls, and makes each step in that menu scroll to its section.
 // @include      *tracker.bronxarena.org*
 // @grant        none
@@ -24,37 +24,64 @@
   // ---------- 1. Keeping the menu on screen ----------
 
   // The whole right-hand menu is the element with class "course-lesson-nav" (from the page's HTML).
-  // The grading screen is inside a frame and the whole page scrolls, so the menu's position inside
-  // the frame is recalculated on every scroll.
-  function updateTop(menu) {
+  // The menu is taken out of the page's flow when it floats, so an empty "placeholder" box keeps its
+  // place in the layout. Every time the page scrolls or zooms, the menu is placed where that
+  // placeholder currently sits, so it always lines up again after a zoom change.
+  let placeholder = null;
+  let menuRef = null;
+  let scheduled = false;
+
+  function update() {
+    scheduled = false;
+    if (!menuRef || !placeholder) return;
+    const place = placeholder.getBoundingClientRect();
+    if (place.width === 0) return; // page is hidden or not laid out right now
+
+    // Match the menu's height to its content, and its width and left edge to the placeholder.
+    placeholder.style.setProperty('height', menuRef.offsetHeight + 'px', 'important');
+    menuRef.style.setProperty('left', place.left + 'px', 'important');
+    menuRef.style.setProperty('width', place.width + 'px', 'important');
+
+    // Vertical position: keep it TOP_OFFSET below the top of the screen, even while the page scrolls.
     let frame = null;
     try { frame = window.frameElement; } catch (e) { frame = null; }
-    if (!frame) {
-      menu.style.setProperty('top', TOP_OFFSET + 'px', 'important');
-      return;
-    }
-    const frameRect = frame.getBoundingClientRect();
-    const wanted = TOP_OFFSET - frameRect.top;
-    const maxTop = window.innerHeight - menu.offsetHeight - 8;
-    menu.style.setProperty('top', Math.max(0, Math.min(wanted, maxTop)) + 'px', 'important');
+    let wanted = TOP_OFFSET;
+    if (frame) wanted = TOP_OFFSET - frame.getBoundingClientRect().top;
+    const maxTop = window.innerHeight - menuRef.offsetHeight - 8;
+    menuRef.style.setProperty('top', Math.max(0, Math.min(wanted, maxTop)) + 'px', 'important');
+  }
+
+  // Runs update at most once per animation frame, so scrolling stays smooth.
+  function requestUpdate() {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(update);
   }
 
   function float(menu) {
     const rect = menu.getBoundingClientRect();
     if (rect.width === 0) return false; // not drawn yet
 
+    menuRef = menu;
+    placeholder = document.createElement('div');
+    placeholder.className = 'sidebar-float-placeholder';
+    placeholder.style.setProperty('width', rect.width + 'px');
+    placeholder.style.setProperty('height', rect.height + 'px');
+    menu.parentNode.insertBefore(placeholder, menu);
+
     menu.style.setProperty('position', 'fixed', 'important');
-    menu.style.setProperty('left', 'auto', 'important');
-    menu.style.setProperty('right', Math.max(8, window.innerWidth - rect.right) + 'px', 'important');
-    menu.style.setProperty('width', rect.width + 'px', 'important');
+    menu.style.setProperty('right', 'auto', 'important');
     menu.style.setProperty('z-index', '2147483000', 'important');
     menu.style.setProperty('background', '#fff', 'important');
-    updateTop(menu);
+    update();
 
-    const follow = () => updateTop(menu);
-    try { window.top.document.addEventListener('scroll', follow, { capture: true, passive: true }); } catch (e) { /* not reachable */ }
-    try { window.top.addEventListener('resize', follow); } catch (e) { /* not reachable */ }
-    window.addEventListener('resize', follow);
+    // Re-place the menu on scroll and zoom, in this frame and in the page around it.
+    window.addEventListener('resize', requestUpdate);
+    window.addEventListener('scroll', requestUpdate, { passive: true });
+    try { window.top.addEventListener('resize', requestUpdate); } catch (e) { /* not reachable */ }
+    try { window.top.document.addEventListener('scroll', requestUpdate, { capture: true, passive: true }); } catch (e) { /* not reachable */ }
+    // A slow safety check, in case the page changes size without firing a scroll or resize event.
+    setInterval(requestUpdate, 500);
     return true;
   }
 
