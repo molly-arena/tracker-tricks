@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Google Doc Retry
 // @namespace    molly-google-doc-retry
-// @version      0.2.1
+// @version      0.3.0
 // @description  When a task has a Document Submission but no attached file shows, reloads just the task panel (up to 3 times). Offers a Mark missing choice after that.
 // @include      *tracker.bronxarena.org*
 // @grant        none
@@ -17,6 +17,28 @@
   const WAIT_BEFORE_CHECK_MS = 4000; // give the page time to draw the attached file
   const RELOAD_WAIT_MS = 2000;       // time to press "Don't reload" before the panel reloads
   const BANNER_ID = 'gd-retry-banner';
+
+  // A Google sign-in popup means the doc will load, so the panel should not reload by itself.
+  // We notice when this tab opens any popup window, and remember when it happened.
+  const POPUP_KEY = 'gd-popup-last';
+  const POPUP_WINDOW_MS = 5 * 60 * 1000; // a popup counts for 5 minutes after it opens
+  function noteLoginPopup(url) {
+    try { sessionStorage.setItem(POPUP_KEY, String(Date.now())); } catch (e) { /* ignore */ }
+    console.log('Google Doc Retry: a popup window opened (' + (url || 'no address yet') + '). Auto reload is paused for 5 minutes.');
+  }
+  function sawLoginPopupRecently() {
+    try {
+      const t = parseInt(sessionStorage.getItem(POPUP_KEY) || '0', 10);
+      return t > 0 && Date.now() - t < POPUP_WINDOW_MS;
+    } catch (e) { return false; }
+  }
+  try {
+    const originalOpen = window.open;
+    window.open = function (url) {
+      noteLoginPopup(typeof url === 'string' ? url : '');
+      return originalOpen.apply(this, arguments);
+    };
+  } catch (e) { /* if this cannot be wrapped, the popup check just does nothing */ }
 
   // Only the task panel shows the Document Submission section. Skip everything else.
   if (!/CommonTask/i.test(location.pathname + location.href)) return;
@@ -124,6 +146,20 @@
         if (el) el.remove();
       },
     };
+
+    // A sign-in popup opened recently: the doc is expected to load, so do not reload automatically.
+    // The banner still shows, with the buttons to reload or mark missing by hand.
+    if (sawLoginPopupRecently()) {
+      showBanner(
+        'The attached doc has not shown yet, but a Google sign-in popup opened, so the panel is not reloading by itself. If the doc still does not show, press Reload panel.',
+        [
+          { label: 'Reload panel', onClick: () => location.reload() },
+          { label: 'Mark missing', onClick: markMissing },
+          skipButton,
+        ]
+      );
+      return;
+    }
 
     const tries = getTries();
     if (tries >= MAX_TRIES) {
