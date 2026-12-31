@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Graduation Planner
 // @namespace    molly-graduation-planner
-// @version      0.1.0
-// @description  On a student's progress page, estimates the graduation date from tasks per school day. Counts partial progress in each course and skips weekends and school holidays.
+// @version      0.2.0
+// @description  On a student's progress page, estimates the graduation date from tasks per school day. Counts partial progress in each course, skips weekends and school holidays, and uses 180 school days per year after the calendars run out.
 // @include      *tracker.bronxarena.org*
 // @grant        none
 // @run-at       document-idle
@@ -71,6 +71,32 @@
 
   // Election Day 2027-11-02 is listed as "remote learning" with no clear answer, so it is treated as a school day.
 
+  // After the loaded calendars end, every school year is 180 school days (the state requirement).
+  // The year runs from September 9 to June 28. Its weekdays are spread evenly so that exactly
+  // 180 of them are school days, which keeps the holidays spread through the year.
+  const MODEL_DAYS = 180;
+  function modelSchoolDay(d) {
+    const y0 = d.getMonth() >= 8 ? d.getFullYear() : d.getFullYear() - 1;
+    const start = new Date(y0, 8, 9);
+    const end = new Date(y0 + 1, 5, 28);
+    if (d < start || d > end) return false; // summer break
+    let weekdays = 0;
+    let index = -1;
+    for (let x = new Date(start); x <= end; x = addDays(x, 1)) {
+      const wd = x.getDay();
+      if (wd === 0 || wd === 6) continue;
+      if (keyOf(x) === keyOf(d)) index = weekdays;
+      weekdays++;
+    }
+    if (index < 0) return false; // a weekend
+    const skip = weekdays - MODEL_DAYS;
+    return Math.floor((index + 1) * skip / weekdays) === Math.floor(index * skip / weekdays);
+  }
+
+  function lastLoadedDay(opts) {
+    return opts.includeProjected ? YEAR_2027_28.last : YEAR_2026_27.last;
+  }
+
   function isSchoolDay(d, opts) {
     const k = keyOf(d);
     const wd = d.getDay();
@@ -78,14 +104,14 @@
     const years = [YEAR_2026_27];
     if (opts.includeProjected) years.push(YEAR_2027_28);
     const year = years.find((y) => k >= y.first && k <= y.last);
-    if (!year) return false; // summer break, or past the loaded calendar
-    if (year.closed.has(k)) return false;
-    if (opts.highSchoolFeb1Closed && year.highSchoolOnlyClosed.has(k)) return false;
-    return true;
-  }
-
-  function lastLoadedDay(opts) {
-    return opts.includeProjected ? YEAR_2027_28.last : YEAR_2026_27.last;
+    if (year) {
+      if (year.closed.has(k)) return false;
+      if (opts.highSchoolFeb1Closed && year.highSchoolOnlyClosed.has(k)) return false;
+      return true;
+    }
+    if (k < YEAR_2026_27.first) return false;
+    if (k > lastLoadedDay(opts)) return modelSchoolDay(d); // past the loaded calendars: 180-day estimate
+    return false; // summer break between loaded years
   }
 
   // Counts school days from startKey up to and including endKey.
@@ -96,18 +122,23 @@
   }
 
   // Finds the date on which the count of school days reaches `needed`, starting from startKey.
-  // Returns { key, reached } so the panel can say when the calendar runs out.
+  // Dates after the loaded calendars are estimates (see isEstimate).
   function finishDate(startKey, needed, opts) {
-    if (needed <= 0) return { key: startKey, reached: true };
-    const stop = lastLoadedDay(opts);
+    if (needed <= 0) return { key: startKey };
+    const stop = '2070-12-31'; // safety limit; far beyond any real student's timeline
     let n = 0;
     for (let d = parseKey(startKey); keyOf(d) <= stop; d = addDays(d, 1)) {
       if (isSchoolDay(d, opts)) {
         n++;
-        if (n === needed) return { key: keyOf(d), reached: true };
+        if (n === needed) return { key: keyOf(d) };
       }
     }
-    return { key: stop, reached: false };
+    return { key: stop };
+  }
+
+  // True when the date falls after the calendar that was loaded (2028-29 onward).
+  function isEstimate(key, opts) {
+    return key > lastLoadedDay(opts);
   }
 
   // ---------- 2. Tasks left ----------
@@ -172,6 +203,9 @@
       ['Feb 1 2027 open when option is off', schoolDaysBetween('2027-02-01', '2027-02-01', base) === 1],
       ['5 school days from Jan 4 2027 ends Jan 8 2027', finishDate('2027-01-04', 5, base).key === '2027-01-08'],
       ['Finish date skips the MLK weekend', finishDate('2027-01-15', 2, base).key === '2027-01-19'],
+      ['2028-29 school year has exactly 180 school days (model)', schoolDaysBetween('2028-09-09', '2029-06-28', base) === 180],
+      ['2029-30 school year has exactly 180 school days (model)', schoolDaysBetween('2029-09-09', '2030-06-28', base) === 180],
+      ['Summer 2029 (model) has 0 school days', schoolDaysBetween('2029-07-01', '2029-08-31', base) === 0],
       ['Tasks left: 18 credits, 1 per course, 33 per course, courses at 9% and 45%', estimateRemaining([9, 45], 33, 18, 1).tasks === 576],
       ['Tasks left: a course at 100% adds nothing', estimateRemaining([100], 33, 1, 1).tasks === 0],
     ];
@@ -222,7 +256,7 @@
     const results = el('div', null, 'margin-top:10px;padding:8px;background:#f2f6fb;border-radius:8px;font-size:14px;');
     const scenariosTitle = el('div', { textContent: 'If the student does this many tasks per school day:' }, 'margin-top:10px;font-size:13px;color:#444;');
     const scenarios = el('table', null, 'width:100%;font-size:13px;border-collapse:collapse;margin-top:4px;');
-    const note = el('div', { textContent: 'Estimate only. Uses the calendars in this script (2027-28 is projected). Check the dates before sharing with a family.' }, 'margin-top:8px;font-size:11px;color:#666;');
+    const note = el('div', { textContent: '* Estimate: past the loaded calendars (after June 2028), so each school year is counted as 180 school days. 2027-28 dates are projected. Check before sharing with a family.' }, 'margin-top:8px;font-size:11px;color:#666;');
 
     panel.append(title, readout, form, results, scenariosTitle, scenarios, note);
     document.body.appendChild(panel);
@@ -261,7 +295,7 @@
         const days = Math.ceil(est.tasks / tpd);
         const f = finishDate(today, days, opts);
         results.textContent = 'At ' + tpd + ' tasks per school day: about ' + days + ' school days. Estimated graduation: ' +
-          prettyDate(f.key) + (f.reached ? '' : ' (calendar runs out here; turn on projected dates or check the calendar)') + '.';
+          prettyDate(f.key) + (isEstimate(f.key, opts) ? ' (estimate: past the loaded calendars, using 180 days a year)' : '') + '.';
       }
 
       scenarios.innerHTML = '';
@@ -271,7 +305,7 @@
         const row = el('tr', null, 'border-top:1px solid #ddd;');
         row.append(el('td', { textContent: n + ' per day' }, 'padding:3px;'),
           el('td', { textContent: days + ' school days' }, 'padding:3px;'),
-          el('td', { textContent: prettyDate(f.key) + (f.reached ? '' : '*') }, 'padding:3px;text-align:right;'));
+          el('td', { textContent: prettyDate(f.key) + (isEstimate(f.key, opts) ? '*' : '') }, 'padding:3px;text-align:right;'));
         scenarios.append(row);
       });
     }
