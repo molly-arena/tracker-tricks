@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Graduation Planner
 // @namespace    molly-graduation-planner
-// @version      0.4.2
-// @description  Estimates graduation date from tasks per school day. Uses each subject's remaining credits from the transcript, counts partial progress in courses, skips weekends and school holidays, and uses 180 school days per year after the calendars run out.
+// @version      0.5.0
+// @description  Estimates graduation date from tasks per school day. Reads each subject's remaining credits from the transcript (in the background), counts partial progress in courses, skips weekends and school holidays, and uses 180 school days per year after the calendars run out.
 // @include      *tracker.bronxarena.org*
 // @grant        none
 // @run-at       document-idle
@@ -223,6 +223,51 @@
     return found.map((f) => ({ pct: f.pct, name: f.name, credit: f.credit }));
   }
 
+  // ---------- Reading the transcript in the background ----------
+
+  let reading = false;
+  let lastAttempt = 0;
+  let transcriptStatus = '';
+
+  // The top bar has a "Transcript" link on the Tracker pages.
+  function findTranscriptLink() {
+    return [...document.querySelectorAll('a')].find((a) => a.textContent.trim() === 'Transcript' && a.href) || null;
+  }
+
+  // Loads the Transcript page in a hidden frame, reads the subject bars, and saves them.
+  function readTranscriptInBackground() {
+    if (reading) return;
+    lastAttempt = Date.now();
+    const link = findTranscriptLink();
+    if (!link) {
+      transcriptStatus = 'Transcript link not found on this page.';
+      return;
+    }
+    reading = true;
+    transcriptStatus = 'Reading the transcript in the background...';
+    const frame = el('iframe', null, 'position:absolute;width:1200px;height:900px;left:-10000px;top:0;border:0;');
+    frame.src = link.href;
+    document.body.appendChild(frame);
+    const started = Date.now();
+    const timer = setInterval(() => {
+      let text = '';
+      try { text = frame.contentDocument && frame.contentDocument.body ? frame.contentDocument.body.innerText || '' : ''; } catch (e) { text = ''; }
+      const subjects = /Progress Toward Graduation/i.test(text) ? readTranscript(text) : [];
+      if (subjects.length) {
+        clearInterval(timer);
+        sessionStorage.setItem(STORE_TRANSCRIPT, JSON.stringify({ at: Date.now(), subjects }));
+        transcriptStatus = 'Transcript read in the background at ' + clock(Date.now()) + '.';
+        frame.remove();
+        reading = false;
+      } else if (Date.now() - started > 20000) {
+        clearInterval(timer);
+        frame.remove();
+        reading = false;
+        transcriptStatus = 'Could not read the transcript in the background. It will try again in a minute.';
+      }
+    }, 500);
+  }
+
   // Saves what this page shows, so the other page can use it in the same tab.
   function saveFromPage() {
     const text = document.body ? (document.body.innerText || '') : '';
@@ -388,7 +433,7 @@
         return;
       }
       const est = estimateRemaining(g.cards, g.avgTasks, g.remaining, g.perCourse);
-      readout.textContent = 'Credits left: ' + g.remaining.total + ' (PE ' + g.remaining.pe + ', other ' + g.remaining.other + '). Source: ' + g.source +
+      readout.textContent = (transcriptStatus ? transcriptStatus + ' ' : '') + 'Credits left: ' + g.remaining.total + ' (PE ' + g.remaining.pe + ', other ' + g.remaining.other + '). Source: ' + g.source +
         '. Tasks per course: ' + g.avgTasks + (g.assumedTasks ? ' (assumed; type it in above if different)' : '') +
         '. Courses in progress: ' + g.cards.length + (g.cards.length ? ' (' + g.cards.map((c) => c.name + ' ' + Math.round(c.pct) + '%').join('; ') + ')' : '') +
         '. Tasks left (estimate): ' + est.tasks + '.';
@@ -440,6 +485,13 @@
     }
     if (panel) panel.style.display = onGraduationPage ? '' : 'none';
     if (onGraduationPage) saveFromPage(); // keep the stored numbers fresh while the page is open
+    // Read the transcript in the background when it is missing or more than 10 minutes old.
+    // This page is not the transcript page itself, and a failed try waits a minute before retrying.
+    const onTranscriptPage = /Progress Toward Graduation/i.test(text);
+    if (onGraduationPage && !onTranscriptPage && !reading && Date.now() - lastAttempt > 60000) {
+      const tr = loadStored(STORE_TRANSCRIPT);
+      if (!tr || Date.now() - tr.at > 10 * 60 * 1000) readTranscriptInBackground();
+    }
   }
   setInterval(checkPage, 1500);
 })();
