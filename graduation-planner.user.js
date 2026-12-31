@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Graduation Planner
 // @namespace    molly-graduation-planner
-// @version      0.4.1
+// @version      0.4.2
 // @description  Estimates graduation date from tasks per school day. Uses each subject's remaining credits from the transcript, counts partial progress in courses, skips weekends and school holidays, and uses 180 school days per year after the calendars run out.
 // @include      *tracker.bronxarena.org*
 // @grant        none
@@ -14,6 +14,8 @@
   'use strict';
 
   const DEFAULT_GRAD_CREDITS = 44; // NYC high school credits needed to graduate. Change in the panel if needed.
+  const DEFAULT_TASKS_PER_COURSE = 33; // used when the page does not show it (the progress page shows it)
+  const COLLAPSED_KEY = 'gp-collapsed-v1';
   const PE_TASKS = 28;             // a half-credit PE course has 28 tasks
   const PANEL_ID = 'gp-panel';
   const STORE_TRANSCRIPT = 'gp-transcript';
@@ -300,6 +302,10 @@
     const panel = el('div', { id: PANEL_ID }, 'position:fixed;left:12px;bottom:12px;width:340px;z-index:2147483640;background:#fff;border:2px solid #0055a4;border-radius:12px;padding:10px;box-shadow:0 2px 10px rgba(0,0,0,.25);font:14px system-ui,sans-serif;color:#222;max-height:80vh;overflow:auto;');
 
     const title = el('strong', { textContent: 'Graduation Planner' }, 'font-size:16px;color:#0055a4;');
+    const toggleBtn = el('button', { type: 'button', textContent: 'Hide' }, 'padding:4px 10px;border-radius:8px;border:1px solid #0055a4;background:#fff;color:#0055a4;');
+    const headRow = el('div', null, 'display:flex;justify-content:space-between;align-items:center;gap:8px;');
+    headRow.append(title, toggleBtn);
+    const body = el('div', null, '');
     const readout = el('div', null, 'margin-top:6px;font-size:13px;color:#444;');
     const form = el('div', null, 'margin-top:8px;display:grid;grid-template-columns:1fr 90px;gap:6px 8px;align-items:center;');
 
@@ -328,8 +334,19 @@
     const scenarios = el('table', null, 'width:100%;font-size:13px;border-collapse:collapse;margin-top:4px;');
     const note = el('div', { textContent: '* Estimate: past the loaded calendars (after June 2028), so each school year is counted as 180 school days. 2027-28 dates are projected. Check before sharing with a family.' }, 'margin-top:8px;font-size:11px;color:#666;');
 
-    panel.append(title, readout, form, results, scenariosTitle, scenarios, note);
+    body.append(readout, form, results, scenariosTitle, scenarios, note);
+    panel.append(headRow, body);
     document.body.appendChild(panel);
+
+    function setCollapsed(collapsed) {
+      body.style.display = collapsed ? 'none' : '';
+      toggleBtn.textContent = collapsed ? 'Show' : 'Hide';
+      try { localStorage.setItem(COLLAPSED_KEY, collapsed ? '1' : '0'); } catch (e) { /* ignore */ }
+    }
+    toggleBtn.addEventListener('click', () => setCollapsed(body.style.display !== 'none'));
+    let savedCollapsed = false;
+    try { savedCollapsed = localStorage.getItem(COLLAPSED_KEY) === '1'; } catch (e) { /* ignore */ }
+    setCollapsed(savedCollapsed);
 
     function currentOptions() {
       return { highSchoolFeb1Closed: inputs.hsFeb1.checked, includeProjected: inputs.projected.checked };
@@ -342,7 +359,9 @@
       const pr = loadStored(STORE_PROGRESS);
       const gradCredits = parseFloat(inputs.gradCredits.value) || DEFAULT_GRAD_CREDITS;
       const perCourse = parseFloat(inputs.perCourse.value) || 1;
-      const avgTasks = inputs.avgTasks.value !== '' ? parseFloat(inputs.avgTasks.value) : (pr && pr.avgTasks);
+      let avgTasks = inputs.avgTasks.value !== '' ? parseFloat(inputs.avgTasks.value) : (pr && pr.avgTasks);
+      const assumedTasks = avgTasks === undefined || avgTasks === null || isNaN(avgTasks);
+      if (assumedTasks) avgTasks = DEFAULT_TASKS_PER_COURSE;
       const cards = pr && pr.cards ? pr.cards : [];
       let remaining;
       let source;
@@ -356,20 +375,21 @@
       } else {
         return { ok: false };
       }
-      return { ok: true, remaining, cards, avgTasks, perCourse, gradCredits, source, progressAt: pr && pr.at, transcriptAt: tr && tr.at };
+      return { ok: true, remaining, cards, avgTasks, assumedTasks, perCourse, gradCredits, source, progressAt: pr && pr.at, transcriptAt: tr && tr.at };
     }
 
     function render() {
       const g = gather();
       readout.textContent = '';
-      if (!g.ok || g.avgTasks === undefined || g.avgTasks === null || isNaN(g.avgTasks)) {
-        readout.textContent = 'Open the student\'s Transcript page, and then the progress page. Each page is read when you open it. Tasks per course can be typed in above.';
+      if (!g.ok) {
+        readout.textContent = 'Open the student\'s progress page (or Transcript page) so the planner can read the numbers.';
         results.textContent = '';
         scenarios.innerHTML = '';
         return;
       }
       const est = estimateRemaining(g.cards, g.avgTasks, g.remaining, g.perCourse);
       readout.textContent = 'Credits left: ' + g.remaining.total + ' (PE ' + g.remaining.pe + ', other ' + g.remaining.other + '). Source: ' + g.source +
+        '. Tasks per course: ' + g.avgTasks + (g.assumedTasks ? ' (assumed; type it in above if different)' : '') +
         '. Courses in progress: ' + g.cards.length + (g.cards.length ? ' (' + g.cards.map((c) => c.name + ' ' + Math.round(c.pct) + '%').join('; ') + ')' : '') +
         '. Tasks left (estimate): ' + est.tasks + '.';
 
