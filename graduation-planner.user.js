@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Graduation Planner
 // @namespace    molly-graduation-planner
-// @version      0.4.0
+// @version      0.4.1
 // @description  Estimates graduation date from tasks per school day. Uses each subject's remaining credits from the transcript, counts partial progress in courses, skips weekends and school holidays, and uses 180 school days per year after the calendars run out.
 // @include      *tracker.bronxarena.org*
 // @grant        none
@@ -407,17 +407,19 @@
 
   runSelfTests();
 
-  // Show the panel on the progress page or the transcript page.
-  let tries = 0;
-  const timer = setInterval(() => {
-    tries++;
+  // The site changes pages without a full reload and can be slow, so keep checking for the
+  // graduation headings for as long as the tab is open. Show the panel on those pages, hide it elsewhere.
+  function checkPage() {
     const text = document.body ? document.body.innerText || '' : '';
-    if (/Graduation Requirements|Progress Toward Graduation/i.test(text)) {
-      clearInterval(timer);
+    const onGraduationPage = /Graduation Requirements|Progress Toward Graduation/i.test(text);
+    let panel = document.getElementById(PANEL_ID);
+    if (onGraduationPage && !panel) {
       buildPanel();
       console.log('Graduation Planner: panel is ready.');
-      return;
+      panel = document.getElementById(PANEL_ID);
     }
-    if (tries > 30) clearInterval(timer);
-  }, 500);
+    if (panel) panel.style.display = onGraduationPage ? '' : 'none';
+    if (onGraduationPage) saveFromPage(); // keep the stored numbers fresh while the page is open
+  }
+  setInterval(checkPage, 1500);
 })();
