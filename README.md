@@ -7,6 +7,7 @@ Install each script by opening its `.user.js` file on GitHub, then pressing **Ra
 | Script | What it does |
 |---|---|
 | task-checker.user.js | Task Name Search: searches a student's courses for a task name |
+| graduation-planner.user.js | Graduation Planner: estimates graduation date from tasks per school day, using the school calendar |
 | gradebook-helper.user.js | Search, "To grade" count, and Talk to / Other tabs in the gradebox |
 | grading-name-helper.user.js | Shows the student's name, submitted date, and revisions on the grading screen |
 | task-sidebar-float.user.js | Keeps the grading menu on screen while you scroll (laptops) |
