@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Graduation Planner
 // @namespace    molly-graduation-planner
-// @version      0.2.0
+// @version      0.3.0
 // @description  On a student's progress page, estimates the graduation date from tasks per school day. Counts partial progress in each course, skips weekends and school holidays, and uses 180 school days per year after the calendars run out.
 // @include      *tracker.bronxarena.org*
 // @grant        none
@@ -143,15 +143,23 @@
 
   // ---------- 2. Tasks left ----------
 
-  // cardPercents: progress in each course that is in progress now (0 to 100).
-  // A course not started yet counts as a full course.
-  function estimateRemaining(cardPercents, avgTasks, remainingCredits, creditsPerCourse) {
-    const coursesLeft = remainingCredits / creditsPerCourse;
+  // cards: the courses in progress now, as { pct (0 to 100), credit (for example 1, or 0.5 for PE) }.
+  // Courses not started yet count as creditsPerCourse each, and each one has avgTasks tasks.
+  function estimateRemaining(cards, avgTasks, remainingCredits, creditsPerCourse) {
     let tasks = 0;
-    cardPercents.forEach((pct) => { tasks += (1 - Math.min(100, Math.max(0, pct)) / 100) * avgTasks; });
-    const notStarted = Math.max(0, coursesLeft - cardPercents.length);
+    let creditsInProgress = 0;
+    cards.forEach((c) => {
+      tasks += (1 - Math.min(100, Math.max(0, c.pct)) / 100) * avgTasks;
+      creditsInProgress += c.credit;
+    });
+    const notStarted = Math.max(0, (remainingCredits - creditsInProgress) / creditsPerCourse);
     tasks += notStarted * avgTasks;
-    return { tasks: Math.round(tasks), coursesLeft, notStarted };
+    return { tasks: Math.round(tasks), notStarted: Math.round(notStarted * 100) / 100 };
+  }
+
+  // PE 1, PE 2, and similar courses are worth 0.5 credits. Other courses are worth 1.
+  function creditForCourseName(name) {
+    return /^\s*(PE\b|Physical Education)/i.test(name) ? 0.5 : 1;
   }
 
   // ---------- 3. Reading the page ----------
@@ -165,7 +173,7 @@
     return {
       credits: creditsMatch ? parseFloat(creditsMatch[1]) : null,
       avgTasks: avgMatch ? parseFloat(avgMatch[1]) : null,
-      cardPercents: cards.map((c) => c.pct),
+      cards: cards.map((c) => ({ pct: c.pct, credit: c.credit, name: c.name })),
     };
   }
 
@@ -185,7 +193,8 @@
       if (!el || el === document.body) return;
       if (found.some((f) => f.el === el)) return;
       const pctMatch = (el.innerText || '').match(/(\d+(?:\.\d+)?)%/);
-      found.push({ el, pct: pctMatch ? parseFloat(pctMatch[1]) : 0 });
+      const name = (el.innerText || '').split('\n').map((s) => s.trim()).find((s) => s.length > 0) || '';
+      found.push({ el, pct: pctMatch ? parseFloat(pctMatch[1]) : 0, name, credit: creditForCourseName(name) });
     });
     return found;
   }
@@ -206,8 +215,10 @@
       ['2028-29 school year has exactly 180 school days (model)', schoolDaysBetween('2028-09-09', '2029-06-28', base) === 180],
       ['2029-30 school year has exactly 180 school days (model)', schoolDaysBetween('2029-09-09', '2030-06-28', base) === 180],
       ['Summer 2029 (model) has 0 school days', schoolDaysBetween('2029-07-01', '2029-08-31', base) === 0],
-      ['Tasks left: 18 credits, 1 per course, 33 per course, courses at 9% and 45%', estimateRemaining([9, 45], 33, 18, 1).tasks === 576],
-      ['Tasks left: a course at 100% adds nothing', estimateRemaining([100], 33, 1, 1).tasks === 0],
+      ['Tasks left: 18 credits, 1 per course, 33 per course, courses at 9% and 45%', estimateRemaining([{ pct: 9, credit: 1 }, { pct: 45, credit: 1 }], 33, 18, 1).tasks === 576],
+      ['Tasks left: a course at 100% adds nothing', estimateRemaining([{ pct: 100, credit: 1 }], 33, 1, 1).tasks === 0],
+      ['Tasks left: PE 1 at 0% and 0.5 credits left counts only the PE course', estimateRemaining([{ pct: 0, credit: 0.5 }], 33, 0.5, 1).tasks === 33],
+      ['PE 1, PE 2, and Physical Education are 0.5 credits; Algebra and Speech PE are 1', creditForCourseName('PE 1') === 0.5 && creditForCourseName('PE 2') === 0.5 && creditForCourseName('Physical Education') === 0.5 && creditForCourseName('Algebra 1 [Regents]') === 1 && creditForCourseName('Speech PE') === 1],
     ];
     const failed = checks.filter((c) => !c[1]);
     checks.forEach((c) => console.log('Graduation Planner check ' + (c[1] ? 'PASS' : 'FAIL') + ': ' + c[0]));
@@ -282,10 +293,10 @@
         return;
       }
       const remainingCredits = Math.max(0, gradCredits - credits);
-      const est = estimateRemaining(page.cardPercents, avg, remainingCredits, perCourse);
+      const est = estimateRemaining(page.cards, avg, remainingCredits, perCourse);
       readout.textContent = 'Credits earned: ' + credits + '. Credits left: ' + remainingCredits +
-        '. In-progress courses on this page: ' + page.cardPercents.length +
-        (page.cardPercents.length ? ' (' + page.cardPercents.map((p) => Math.round(p) + '%').join(', ') + ')' : '') +
+        '. In-progress courses on this page: ' + page.cards.length +
+        (page.cards.length ? ' (' + page.cards.map((c) => c.name + ' ' + Math.round(c.pct) + '%, ' + c.credit + ' credit').join('; ') + ')' : '') +
         '. Tasks left (estimate): ' + est.tasks + '.';
 
       const today = keyOf(new Date());
